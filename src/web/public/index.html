@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Novel Studio</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="brand">Novel Studio</div>
+      <div id="root" class="muted"></div>
+      <nav>
+        <button data-tab="create" class="active">创建</button>
+        <button data-tab="write">写作</button>
+        <button data-tab="style">配置</button>
+      </nav>
+      <div id="novelList"></div>
+    </aside>
+    <main>
+      <section id="create" class="tab active">
+        <h1>创建小说</h1>
+        <div class="grid">
+          <label>小说名称<input id="newName" /></label>
+          <label>总字数<input id="newWords" type="number" value="30000" /></label>
+          <label class="wide">小说描述<textarea id="newDesc"></textarea></label>
+          <label>风格配置（必选）<select id="styleSelect" required></select></label>
+        </div>
+        <button id="createBtn">生成大纲并创建</button>
+      </section>
+
+      <section id="write" class="tab">
+        <h1>章节工作台</h1>
+        <div class="grid">
+          <label>小说<select id="novelSelect"></select></label>
+          <label>本章字数<input id="chapterWords" type="number" value="2000" /></label>
+          <label>章节序号<input id="chapterNumber" type="number" value="1" /></label>
+          <label>修改类型<select id="editType"><option value="1">重写</option><option value="2">部分修改</option></select></label>
+          <label class="wide">修改描述<textarea id="editDesc"></textarea></label>
+        </div>
+        <div class="actions">
+          <button id="nextBtn">写下一章草稿</button>
+          <button id="approveBtn">确认章节</button>
+          <button id="loadChapterBtn">读取章节</button>
+          <button id="editBtn">修改章节</button>
+          <button id="deleteNovelBtn">删除小说</button>
+        </div>
+        <textarea id="chapterText" class="reader" readonly></textarea>
+      </section>
+
+      <section id="style" class="tab">
+        <h1>文风配置</h1>
+        <div class="grid">
+          <label>样本文件夹<input id="styleFolder" placeholder="/path/to/folder" /></label>
+          <label>配置名称<input id="styleName" value="导入文风" /></label>
+          <label class="wide">风格说明描述<textarea id="styleDescription" placeholder="例如：保留规则怪谈的第一人称压迫感，强化民俗恐怖和反转结尾，避免系统面板"></textarea></label>
+          <label class="wide">修改说明<textarea id="styleEditInstruction" placeholder="例如：强化悬疑氛围，减少系统数值，增加第一人称心理压迫感"></textarea></label>
+        </div>
+        <div class="actions">
+          <button id="importStyleBtn">读取样本并生成配置</button>
+          <button id="editStyleBtn">按说明修改当前配置</button>
+          <button id="deleteStyleBtn">删除当前配置名</button>
+        </div>
+        <pre id="stylePreview"></pre>
+      </section>
+      <pre id="log"></pre>
+    </main>
+    <script src="/assets/app.js"></script>
+  </body>
+</html>

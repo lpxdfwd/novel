@@ -1,0 +1,19 @@
+{
+  "name": "novel-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Short-story writing agent inspired by InkOS",
+  "type": "module",
+  "bin": {
+    "novel": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "studio": "node src/index.js studio",
+    "check": "node --check src/index.js && node --check src/core/config.js && node --check src/core/llm.js && node --check src/core/store.js && node --check src/core/agent.js && node --check src/core/doctor.js && node --check src/web/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

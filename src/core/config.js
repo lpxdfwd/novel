@@ -4,7 +4,6 @@ import { join, resolve, basename } from "node:path";
 
 export const GLOBAL_CONFIG_DIR = join(homedir(), ".novel");
 export const GLOBAL_ENV_PATH = join(GLOBAL_CONFIG_DIR, ".env");
-export const INKOS_GLOBAL_ENV_PATH = join(homedir(), ".inkos", ".env");
 
 export async function fileExists(path) {
   try {
@@ -29,7 +28,7 @@ export async function readEnvFile(path) {
 }
 
 export function envValue(env, key) {
-  return env[`NOVEL_${key}`] ?? env[`INKOS_${key}`] ?? process.env[`NOVEL_${key}`] ?? process.env[`INKOS_${key}`];
+  return env[`NOVEL_${key}`] ?? process.env[`NOVEL_${key}`];
 }
 
 export async function findProjectRoot(start = process.cwd()) {
@@ -43,7 +42,7 @@ export async function findProjectRoot(start = process.cwd()) {
   throw new Error("novel.json not found. Run 'novel init [dir]' first, then cd into that work directory.");
 }
 
-export async function initProject(dir, { yes = false } = {}) {
+export async function initProject(dir, { yes = false, env = {} } = {}) {
   const root = resolve(dir ?? process.cwd());
   await mkdir(root, { recursive: true });
   if (await fileExists(join(root, "novel.json"))) {
@@ -56,27 +55,19 @@ export async function initProject(dir, { yes = false } = {}) {
     version: "0.1.0",
     language: "zh",
     llm: {
-      provider: process.env.NOVEL_LLM_PROVIDER ?? process.env.INKOS_LLM_PROVIDER ?? "openai",
-      baseUrl: process.env.NOVEL_LLM_BASE_URL ?? process.env.INKOS_LLM_BASE_URL ?? "https://api.openai.com/v1",
-      model: process.env.NOVEL_LLM_MODEL ?? process.env.INKOS_LLM_MODEL ?? "gpt-4.1",
+      provider: env.NOVEL_LLM_PROVIDER ?? process.env.NOVEL_LLM_PROVIDER ?? "openai",
+      baseUrl: env.NOVEL_LLM_BASE_URL ?? process.env.NOVEL_LLM_BASE_URL ?? "https://api.openai.com/v1",
+      model: env.NOVEL_LLM_MODEL ?? process.env.NOVEL_LLM_MODEL ?? "gpt-4.1",
       temperature: 0.7,
       maxTokens: 8192,
-      apiFormat: process.env.NOVEL_LLM_API_FORMAT ?? process.env.INKOS_LLM_API_FORMAT ?? "chat",
+      apiFormat: env.NOVEL_LLM_API_FORMAT ?? process.env.NOVEL_LLM_API_FORMAT ?? "chat",
       stream: true
     },
     modelOverrides: {},
     novelsDir: "novels"
   };
   await writeFile(join(root, "novel.json"), JSON.stringify(config, null, 2), "utf-8");
-  await writeFile(join(root, ".env"), [
-    "# Project-level overrides. Global config at ~/.novel/.env is loaded first.",
-    "# NOVEL_LLM_PROVIDER=openai",
-    "# NOVEL_LLM_BASE_URL=https://api.openai.com/v1",
-    "# NOVEL_LLM_API_KEY=",
-    "# NOVEL_LLM_MODEL=gpt-4.1",
-    "# NOVEL_LLM_API_FORMAT=chat",
-    ""
-  ].join("\n"), "utf-8");
+  await writeProjectEnv(root, env);
   await writeFile(join(root, ".gitignore"), [".env", "node_modules/", ".DS_Store"].join("\n"), "utf-8");
   return { root, config, yes };
 }
@@ -84,9 +75,8 @@ export async function initProject(dir, { yes = false } = {}) {
 export async function loadProjectConfig(root = process.cwd(), { requireApiKey = true } = {}) {
   const projectRoot = await findProjectRoot(root);
   const globalEnv = await readEnvFile(GLOBAL_ENV_PATH);
-  const inkosEnv = await readEnvFile(INKOS_GLOBAL_ENV_PATH);
   const projectEnv = await readEnvFile(join(projectRoot, ".env"));
-  const mergedEnv = { ...inkosEnv, ...globalEnv, ...projectEnv, ...process.env };
+  const mergedEnv = { ...globalEnv, ...projectEnv, ...process.env };
   const raw = await readFile(join(projectRoot, "novel.json"), "utf-8");
   const config = JSON.parse(raw);
   const llm = { ...(config.llm ?? {}) };
@@ -121,7 +111,7 @@ export async function loadProjectConfig(root = process.cwd(), { requireApiKey = 
   llm.maxTokens ??= 8192;
   llm.stream ??= true;
   if (requireApiKey && !llm.apiKey && !isLocalBaseUrl(llm.baseUrl)) {
-    throw new Error("NOVEL_LLM_API_KEY not set. Run 'novel config set-openai --api-key <key> --model <model>' or set ~/.novel/.env.");
+    throw new Error("NOVEL_LLM_API_KEY not set. Run 'novel import --api-key <key>' or set the project .env file.");
   }
   return { root: projectRoot, config: { ...config, llm, env: mergedEnv } };
 }
@@ -148,6 +138,14 @@ export async function writeGlobalOpenAI({ apiKey, model, baseUrl = "https://api.
   ].join("\n"), "utf-8");
 }
 
+export async function updateProjectEnv(root, updates) {
+  const envPath = join(root, ".env");
+  const existing = await readEnvLines(envPath);
+  const nextLines = upsertEnvLines(existing, updates);
+  await writeFile(envPath, `${nextLines.join("\n")}\n`, "utf-8");
+  return envPath;
+}
+
 export async function setModelOverride(root, agent, override) {
   const configPath = join(root, "novel.json");
   const raw = await readFile(configPath, "utf-8");
@@ -165,4 +163,47 @@ function isLocalBaseUrl(baseUrl) {
   } catch {
     return false;
   }
+}
+
+async function writeProjectEnv(root, env) {
+  const values = {
+    NOVEL_LLM_PROVIDER: env.NOVEL_LLM_PROVIDER ?? "openai",
+    NOVEL_LLM_BASE_URL: env.NOVEL_LLM_BASE_URL ?? "https://api.openai.com/v1",
+    NOVEL_LLM_API_KEY: env.NOVEL_LLM_API_KEY ?? "",
+    NOVEL_LLM_MODEL: env.NOVEL_LLM_MODEL ?? "gpt-4.1",
+    NOVEL_LLM_API_FORMAT: env.NOVEL_LLM_API_FORMAT ?? "chat",
+    NOVEL_LLM_TIMEOUT_MS: env.NOVEL_LLM_TIMEOUT_MS ?? "1200000",
+    NOVEL_LLM_RETRIES: env.NOVEL_LLM_RETRIES ?? "2",
+    NOVEL_LLM_PROGRESS_INTERVAL_MS: env.NOVEL_LLM_PROGRESS_INTERVAL_MS ?? "10000"
+  };
+  await writeFile(join(root, ".env"), [
+    "# Novel project environment variables.",
+    ...Object.entries(values).map(([key, value]) => `${key}=${value}`),
+    ""
+  ].join("\n"), "utf-8");
+}
+
+async function readEnvLines(path) {
+  if (!(await fileExists(path))) {
+    return ["# Novel project environment variables."];
+  }
+  return (await readFile(path, "utf-8")).split(/\r?\n/).filter((line, index, lines) => index < lines.length - 1 || line !== "");
+}
+
+function upsertEnvLines(lines, updates) {
+  const pending = new Map(Object.entries(updates).filter(([, value]) => value !== undefined));
+  const next = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) return line;
+    const key = trimmed.slice(0, trimmed.indexOf("="));
+    if (!pending.has(key)) return line;
+    const value = pending.get(key);
+    pending.delete(key);
+    return `${key}=${value}`;
+  });
+  if (pending.size && next.length && next[next.length - 1] !== "") next.push("");
+  for (const [key, value] of pending) {
+    next.push(`${key}=${value}`);
+  }
+  return next;
 }

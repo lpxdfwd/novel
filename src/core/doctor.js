@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import {
   GLOBAL_ENV_PATH,
-  INKOS_GLOBAL_ENV_PATH,
   fileExists,
   findProjectRoot,
   loadProjectConfig,
@@ -28,7 +27,6 @@ export async function runDoctor(startDir = process.cwd(), options = {}) {
     ["项目配置", join(root, "novel.json")],
     ["项目环境变量", join(root, ".env")],
     ["全局 Novel 环境变量", GLOBAL_ENV_PATH],
-    ["InkOS 兼容环境变量", INKOS_GLOBAL_ENV_PATH],
     ["小说目录", join(root, "novels")],
     ["风格目录", join(root, "styles")]
   ];

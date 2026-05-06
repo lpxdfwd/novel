@@ -2,7 +2,7 @@
 
 import { resolve } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
-import { initProject, loadProjectConfig, setModelOverride, writeGlobalOpenAI } from "./core/config.js";
+import { initProject, loadProjectConfig, setModelOverride, updateProjectEnv, writeGlobalOpenAI } from "./core/config.js";
 import { approveChapter, createNovel, editChapter, editStyle, generateOutline, importStyleFromFolder, reviewChapterForApproval, writeNextChapter } from "./core/agent.js";
 import { deleteNovel, deleteStyle, loadStyles, paths } from "./core/store.js";
 import { ask, confirm, parseFlags } from "./core/utils.js";
@@ -16,6 +16,7 @@ async function main() {
   try {
     if (!cmd || ["-h", "--help", "help"].includes(cmd)) return help();
     if (cmd === "init") return cmdInit(args, flags);
+    if (cmd === "import") return cmdImport(args, flags);
     if (cmd === "config") return cmdConfig(args, flags);
     if (cmd === "style") return cmdStyle(args, flags);
     if (cmd === "show") return cmdShow(args);
@@ -40,9 +41,29 @@ async function cmdInit(args, flags) {
     const ok = await confirm(`确认将 ${dir} 作为小说工作目录并初始化`);
     if (!ok) return console.log("Canceled.");
   }
+  const env = await collectProjectEnv(flags);
   step("写入项目配置和目录结构");
-  await initProject(dir, { yes: Boolean(flags.yes) });
+  await initProject(dir, { yes: Boolean(flags.yes), env });
   console.log(`Initialized novel workspace: ${dir}`);
+}
+
+async function cmdImport(args, flags) {
+  step("读取项目根目录");
+  const { root } = await loadProjectConfig(process.cwd(), { requireApiKey: false });
+  const updates = envUpdatesFromFlags(flags);
+  for (const item of args) {
+    const idx = item.indexOf("=");
+    if (idx === -1) throw new Error("Usage: novel import [KEY=VALUE ...] [--provider <provider>] [--base-url <url>] [--api-key <key>] [--model <model>] [--api-format chat|responses]");
+    const key = item.slice(0, idx);
+    if (!key) throw new Error(`Invalid env assignment: ${item}`);
+    updates[key] = item.slice(idx + 1);
+  }
+  if (Object.keys(updates).length === 0) {
+    Object.assign(updates, await collectProjectEnv(flags));
+  }
+  step("写入项目 .env");
+  const envPath = await updateProjectEnv(root, updates);
+  console.log(`Project env updated: ${envPath}`);
 }
 
 async function cmdConfig(args, flags) {
@@ -63,7 +84,8 @@ async function cmdConfig(args, flags) {
   if (args[0] === "show") {
     step("读取项目配置");
     const { root, config } = await loadProjectConfig(process.cwd(), { requireApiKey: false });
-    const masked = { ...config, llm: { ...config.llm, apiKey: config.llm.apiKey ? `${config.llm.apiKey.slice(0, 6)}...` : "" } };
+    const { env: _env, ...publicConfig } = config;
+    const masked = { ...publicConfig, llm: { ...config.llm, apiKey: config.llm.apiKey ? `${config.llm.apiKey.slice(0, 6)}...` : "" } };
     console.log(`root: ${root}`);
     console.log(JSON.stringify(masked, null, 2));
     return;
@@ -92,6 +114,43 @@ async function cmdConfig(args, flags) {
     return;
   }
   console.log("Usage: novel config set-openai --api-key <key> --model <model> [--api-format chat|responses]");
+}
+
+async function collectProjectEnv(flags = {}) {
+  const defaults = {
+    NOVEL_LLM_PROVIDER: flags.provider ?? process.env.NOVEL_LLM_PROVIDER ?? "openai",
+    NOVEL_LLM_BASE_URL: flags["base-url"] ?? process.env.NOVEL_LLM_BASE_URL ?? "https://api.openai.com/v1",
+    NOVEL_LLM_API_KEY: flags["api-key"] ?? process.env.NOVEL_LLM_API_KEY ?? "",
+    NOVEL_LLM_MODEL: flags.model ?? process.env.NOVEL_LLM_MODEL ?? "gpt-4.1",
+    NOVEL_LLM_API_FORMAT: flags["api-format"] ?? process.env.NOVEL_LLM_API_FORMAT ?? "chat",
+    NOVEL_LLM_TIMEOUT_MS: flags["timeout-ms"] ?? process.env.NOVEL_LLM_TIMEOUT_MS ?? "1200000",
+    NOVEL_LLM_RETRIES: flags.retries ?? process.env.NOVEL_LLM_RETRIES ?? "2",
+    NOVEL_LLM_PROGRESS_INTERVAL_MS: flags["progress-interval-ms"] ?? process.env.NOVEL_LLM_PROGRESS_INTERVAL_MS ?? "10000"
+  };
+  if (flags.yes) return defaults;
+  return {
+    NOVEL_LLM_PROVIDER: await ask("LLM provider", defaults.NOVEL_LLM_PROVIDER),
+    NOVEL_LLM_BASE_URL: await ask("LLM base URL", defaults.NOVEL_LLM_BASE_URL),
+    NOVEL_LLM_API_KEY: await ask("LLM API key，可留空用于本地服务", defaults.NOVEL_LLM_API_KEY),
+    NOVEL_LLM_MODEL: await ask("LLM model", defaults.NOVEL_LLM_MODEL),
+    NOVEL_LLM_API_FORMAT: await ask("LLM API format(chat/responses)", defaults.NOVEL_LLM_API_FORMAT),
+    NOVEL_LLM_TIMEOUT_MS: await ask("LLM timeout ms", defaults.NOVEL_LLM_TIMEOUT_MS),
+    NOVEL_LLM_RETRIES: await ask("LLM retries", defaults.NOVEL_LLM_RETRIES),
+    NOVEL_LLM_PROGRESS_INTERVAL_MS: await ask("LLM progress interval ms", defaults.NOVEL_LLM_PROGRESS_INTERVAL_MS)
+  };
+}
+
+function envUpdatesFromFlags(flags = {}) {
+  return {
+    ...(flags.provider ? { NOVEL_LLM_PROVIDER: flags.provider } : {}),
+    ...(flags["base-url"] ? { NOVEL_LLM_BASE_URL: flags["base-url"] } : {}),
+    ...(flags["api-key"] ? { NOVEL_LLM_API_KEY: flags["api-key"] } : {}),
+    ...(flags.model ? { NOVEL_LLM_MODEL: flags.model } : {}),
+    ...(flags["api-format"] ? { NOVEL_LLM_API_FORMAT: flags["api-format"] } : {}),
+    ...(flags["timeout-ms"] ? { NOVEL_LLM_TIMEOUT_MS: flags["timeout-ms"] } : {}),
+    ...(flags.retries ? { NOVEL_LLM_RETRIES: flags.retries } : {}),
+    ...(flags["progress-interval-ms"] ? { NOVEL_LLM_PROGRESS_INTERVAL_MS: flags["progress-interval-ms"] } : {})
+  };
 }
 
 async function cmdStyle(args, flags = {}) {
@@ -286,6 +345,7 @@ function help() {
 
 Usage:
   novel init [目录] [--yes]
+  novel import [KEY=VALUE ...] [--provider <provider>] [--base-url <url>] [--api-key <key>] [--model <model>] [--api-format chat|responses]
   novel config set-openai --api-key <key> --model <model> [--api-format chat|responses]
   novel config set-model <agent> <model> [--provider <provider>] [--base-url <url>] [--api-key-env <ENV>]
   novel config show
